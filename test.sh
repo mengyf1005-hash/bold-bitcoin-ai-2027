@@ -1,31 +1,34 @@
 #!/usr/bin/env bash
 # Test for the Bold Bitcoin & AI 2027 one-line entry.
-# Checks line.txt exists, is non-empty, stays within the competition
-# character limit, and that the entrypoint prints exactly that line.
+# Checks that main.ts creates entry.txt, that it matches line.txt
+# byte for byte, and that the line stays within the 180-char limit.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
-# 1. line.txt must exist and be non-empty.
-test -f line.txt
-test -s line.txt
+WORKDIR="/tmp/bb-ai-test-out"
+rm -rf "$WORKDIR"
 
-# 2. Character count must be within the competition limit (280 chars).
-COUNT=$(wc -m < line.txt | tr -d ' ')
-echo "line.txt char count (incl. trailing newline): $COUNT"
-test "$COUNT" -le 281
+MAKEFUN_OUTPUT_DIR="$WORKDIR" node main.ts
 
-# 3. The entrypoint must print exactly the line from line.txt.
-EXPECTED=$(cat line.txt)
-if command -v node >/dev/null 2>&1; then
-  OUTPUT=$(node main.ts)
-elif command -v bun >/dev/null 2>&1; then
-  OUTPUT=$(bun main.ts)
-else
-  echo "no TypeScript runner (node/bun) found" >&2
+ENTRY="$WORKDIR/entry.txt"
+if [ ! -f "$ENTRY" ]; then
+  echo "FAIL: $ENTRY was not created"
   exit 1
 fi
 
-test "$OUTPUT" = "$EXPECTED"
+if ! cmp -s "$ENTRY" line.txt; then
+  echo "FAIL: entry.txt differs from line.txt"
+  diff <(od -c "$ENTRY") <(od -c line.txt) || true
+  exit 1
+fi
 
-echo "PASS: entrypoint output matches line.txt"
+# Character count of the line itself (trailing newline excluded).
+# Counted in code points via node so the em dash counts as one char.
+CHAR_COUNT="$(node -e 'const s = require("node:fs").readFileSync("line.txt", "utf8").replace(/\n$/, ""); console.log([...s].length)')"
+if [ "$CHAR_COUNT" -gt 180 ]; then
+  echo "FAIL: line is $CHAR_COUNT chars, over the 180-char limit"
+  exit 1
+fi
+
+echo "PASS: entry.txt created, byte-identical to line.txt, $CHAR_COUNT chars (limit 180)"
